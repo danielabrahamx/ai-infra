@@ -6,6 +6,8 @@ Twelve experiments in language model inference, from CUDA kernels to serving. Th
 
 **Yes.** Halving a model's logits keeps the most likely token at every step. In a six-token model, that change alone moved the distribution of the next two tokens **0.3495** in total variation distance. A greedy test missed it completely.
 
+[Try the interactive experiment](https://daniel-abraham-decoding.netlify.app/). Change the draft's logits and watch the probability of the opening pair change while the greedy output stays fixed.
+
 [Speculative decoding](08-speculative-decoding) uses this altered model as a draft. On one prompt across 6,000 seeds, the sampled distance was **0.3413** without verification and **0.0192** with it. Sampling directly from the target gave **0.0230**. All three estimates include sampling noise.
 
 Run the [distribution check](08-speculative-decoding/check_distribution.py) on CPU without downloading any model weights:

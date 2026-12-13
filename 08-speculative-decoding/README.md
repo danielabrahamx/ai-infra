@@ -10,6 +10,8 @@ For the prompt `[2, 3, 2, 3]`, enumerate all 36 possible next-token pairs. Compu
 
 **The draft alone matches all 30 greedy tokens but its exact TV distance from the target is 0.3495.** The probability of the opening pair `5 → 2` falls from 47.05% to 19.29%.
 
+[Explore the probabilities in the interactive write-up](https://daniel-abraham-decoding.netlify.app/). Set the draft scale to 1.00× to recover the target distribution.
+
 The exact comparison also covers all 36 possible two-token histories for this fixed model. TV ranges from 0.2044 to 0.4182, with a median of 0.2857. The sampled results below use only the original prompt.
 
 | Sampler | Sampled TV from the exact target |
