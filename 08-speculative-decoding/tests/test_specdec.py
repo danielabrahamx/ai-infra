@@ -1,12 +1,20 @@
 import pytest
 import torch
 
-from check_distribution import (PROMPT, TARGET, VOCAB, exact_joint, make_model,
+from check_distribution import (PROMPT, TARGET, VOCAB, context_distances, exact_joint, make_model,
                                 sampled_joint, softer_draft, total_variation)
 from specdec import (speculative_generate, baseline_generate, ModelDraft,
                      NgramDraft, hf_logits_fn)
 
 DRAFT = make_model(1, noise=1.0)
+
+
+def test_control_changes_the_distribution_for_every_history():
+    distances = context_distances()
+    assert len(distances) == VOCAB ** 2
+    assert all(0 < distance <= 1 for distance in distances)
+    assert distances[2 * VOCAB + 3] == pytest.approx(total_variation(
+        exact_joint(TARGET), exact_joint(softer_draft)))
 
 
 @pytest.mark.parametrize("draft", [ModelDraft(DRAFT, 1.0), ModelDraft(softer_draft, 1.0),

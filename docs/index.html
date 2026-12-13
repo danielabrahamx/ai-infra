@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>What a greedy decoding test misses · Daniel Abraham</title>
+  <meta name="description" content="Two decoders agreed on 30 greedy tokens. One gave a token pair a 47% chance, the other 19%. An interactive check of speculative decoding on a six-token model.">
+  <meta name="author" content="Daniel Abraham">
+  <meta name="theme-color" content="#faf9f6">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2318272d'/%3E%3Cpath d='M6 11h20' stroke='%23faf9f6' stroke-width='5'/%3E%3Cpath d='M6 21h12' stroke='%23ea8256' stroke-width='5'/%3E%3C/svg%3E">
+  <style>
+    :root {
+      --paper: #faf9f6;
+      --ink: #18272d;
+      --muted: #535e60;
+      --line: #d4d6cf;
+      --accent: #b53e13;
+      --track: #e9e9e3;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+      --mono: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      max-width: 790px;
+      margin: auto;
+      padding: 0 clamp(19px, 5vw, 50px);
+      color: var(--ink);
+      background: var(--paper);
+      font: 1.23rem/1.58 Georgia, "Times New Roman", serif;
+    }
+    a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: .19em; }
+    a:hover, button:hover { color: var(--accent); }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+    header, footer, figure, table { font: .94rem/1.5 var(--sans); }
+    header, .title-row, .control, .series { display: flex; align-items: center; }
+    header, .title-row { justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+    header { margin-top: 1.8rem; border-bottom: 1px solid var(--line); padding-bottom: .9rem; }
+    header b { letter-spacing: -.02em; font-size: 1rem; }
+    header a { text-decoration: none; }
+    time { display: block; color: var(--muted); font: .9rem var(--sans); margin: 3rem 0 .8rem; }
+    h1, h2 { text-wrap: balance; }
+    h1 { margin: 0; font-weight: 500; font-size: clamp(2.6rem, 7.6vw, 4.25rem); line-height: 1.02; letter-spacing: -.046em; }
+    h2 { margin: 2.3rem 0 .6rem; font-size: clamp(1.62rem, 4.3vw, 2rem); line-height: 1.18; letter-spacing: -.035em; }
+    p { margin: .8em 0; text-wrap: pretty; }
+    .lead { font-size: clamp(1.33rem, 3.1vw, 1.55rem); line-height: 1.4; margin-top: 1.3rem; }
+    .lead strong { font-weight: 500; color: var(--accent); }
+    code, pre, output, .series span, td:last-child { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+    code { font-size: .82em; }
+    figure { margin: 2rem 0; padding: 1.2rem 0 1rem; border-block: 1px solid var(--ink); }
+    .title-row b { font-size: 1.06rem; letter-spacing: -.02em; }
+    .key { display: inline-flex; gap: 16px; font-size: .875rem; }
+    .key span::before { content: ''; display: inline-block; height: 8px; width: 18px; margin-right: 6px; background: currentColor; }
+    .draft { color: var(--accent); }
+    .pair { display: grid; grid-template-columns: 7.2rem 1fr; align-items: center; gap: 14px; margin: 1.1rem 0; }
+    .pair code { font-size: .97rem; }
+    .series { gap: .75rem; font-size: .88rem; }
+    .series span { width: 4rem; text-align: right; }
+    .rail { flex: 1; height: 10px; background: var(--track); }
+    .rail i { display: block; height: 100%; width: var(--amount); background: currentColor; }
+    .control { gap: .8rem; flex-wrap: wrap; font-size: .9rem; margin: 1.15rem 0 .35rem; border-top: 1px solid var(--line); padding-top: .75rem; }
+    [hidden] { display: none; }
+    input { flex: 1; min-width: 85px; height: 36px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+    output { min-width: 5ch; color: var(--accent); }
+    button { border: 0; background: none; font: inherit; padding: .6em 0; color: inherit; text-decoration: underline; text-underline-offset: .2em; cursor: pointer; }
+    figcaption, .note, footer { color: var(--muted); font: .91rem/1.55 var(--sans); }
+    table { margin: 1.25rem 0 .7rem; width: 100%; border-collapse: collapse; }
+    th, td { padding: .67rem 0; text-align: left; border-bottom: 1px solid var(--line); }
+    th { border-color: var(--ink); }
+    :is(td, th):last-child { text-align: right; padding-left: .7rem; }
+    pre { padding: 1rem; font-size: 1rem; line-height: 1.6; background: var(--track); overflow-x: auto; }
+    footer { border-top: 1px solid var(--line); margin: 2.6rem 0; padding-top: .8rem; }
+    @media (max-width: 540px) {
+      body { font-size: 1.14rem; }
+      header { margin-top: 1.2rem; }
+      time { margin-top: 2rem; }
+      .pair { grid-template-columns: 4.2rem 1fr; gap: .75rem; font-size: .84rem; }
+      .pair code { font-size: .87rem; }
+      .series { gap: .3rem; font-size: .79rem; }
+      .series span { width: 3.5rem; }
+      .control { gap: .45rem; }
+      .control input { flex-basis: 100%; order: 1; height: 44px; }
+      button { margin-left: auto; }
+      pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+    }
+    @media print { .control, .hint { display: none; } figure, table, pre { break-inside: avoid; } body { background: white; } }
+  </style>
+</head>
+<body>
+  <header>
+    <b>Daniel Abraham</b>
+    <a href="https://github.com/danielabrahamx/ai-infra/tree/main/08-speculative-decoding">Code on GitHub <span aria-hidden="true">↗</span></a>
+  </header>
+  <main>
+    <article>
+      <time datetime="2026-12-13">13 December 2026</time>
+      <h1>What a greedy decoding test misses</h1>
+      <p class="lead">Two models produced the same 30 tokens under greedy decoding. When sampling instead, one gave the opening pair a <b>47%</b> chance. The other gave it <strong>19%</strong>.</p>
+      <p>Greedy decoding picks the most likely token at each step. Comparing the outputs tells you whether the models agree on the winner, but nothing about the margin.</p>
+      <figure aria-label="Exact probabilities for the next two tokens at temperature one">
+        <div class="title-row">
+          <b>Probability of the next two tokens</b>
+          <div class="key"><span>Target</span><span class="draft">Draft</span></div>
+        </div>
+        <div class="pair">
+          <code>5 → 2</code>
+          <div>
+            <div class="series" aria-label="Target"><div class="rail"><i style="--amount:47.05%"></i></div><span>47.05%</span></div>
+            <div class="series draft" aria-label="Draft"><div class="rail"><i style="--amount:19.29%"></i></div><span>19.29%</span></div>
+          </div>
+        </div>
+        <div class="pair">
+          <code>5 → 4</code>
+          <div>
+            <div class="series" aria-label="Target"><div class="rail"><i style="--amount:19.66%"></i></div><span>19.66%</span></div>
+            <div class="series draft" aria-label="Draft"><div class="rail"><i style="--amount:12.47%"></i></div><span>12.47%</span></div>
+          </div>
+        </div>
+        <div class="pair">
+          <span>Other 34 pairs</span>
+          <div>
+            <div class="series" aria-label="Target"><div class="rail"><i style="--amount:33.29%"></i></div><span>33.29%</span></div>
+            <div class="series draft" aria-label="Draft"><div class="rail"><i style="--amount:68.25%"></i></div><span>68.25%</span></div>
+          </div>
+        </div>
+        <div class="control" hidden>
+          <label for="scale">Draft logit scale</label>
+          <input type="range" id="scale" min="0.25" max="1.5" step="0.05" value="0.5" aria-describedby="hint">
+          <output for="scale">0.50×</output>
+          <button type="button">Reset</button>
+        </div>
+        <figcaption>Exact probabilities for prompt <code>[2, 3, 2, 3]</code> at temperature 1. The experiment uses a draft scale of 0.50×. <span id="hint" class="hint" hidden>Move the slider to 1.00× to match the target. The greedy output stays the same at every setting.</span></figcaption>
+      </figure>
+
+      <h2>A test that should fail</h2>
+      <p>In speculative decoding, a small draft model proposes several tokens. A target model checks them in one pass. The result should have the same distribution as sampling directly from the target. Would a greedy test catch a decoder that skipped verification entirely?</p>
+      <p>Start with a case where you know the right answer. This toy model has six tokens, numbered 0 to 5. Its next prediction depends only on the previous two tokens. That makes it possible to calculate the probability of every one of the 36 possible continuations of length two.</p>
+      <p>The negative control skips verification and returns the draft’s output. The draft gets the target’s raw scores, or logits, multiplied by 0.5. Multiplying by a positive number cannot change their order. It can change their probabilities considerably.</p>
+      <p>For example, the target gives token 5 a 78.40% chance. If 5 comes first, token 2 has a 60.01% chance of coming next. Multiplying the unrounded probabilities gives 47.05% for the pair. The draft gives it 19.29%.</p>
+
+      <h2>Where the probability went</h2>
+      <p>At half scale, only two pairs lose probability: <code>5 → 2</code> and <code>5 → 4</code>. Together they fall from 66.71% to 31.75%. The remaining 34 pairs share the difference.</p>
+      <p>That difference, calculated before rounding, is the <strong>total variation distance</strong> (TV): 0.3495. Equivalently, add up the absolute differences across all 36 pairs and divide by two so you don’t count each transfer twice.</p>
+      <p>Was this prompt unusual? Across all 36 possible two-token histories for this fixed model, the exact distance ranged from 0.2044 to 0.4182, with a median of 0.2857. Every history gave the same greedy choice in both models.</p>
+
+      <h2>What changes with verification?</h2>
+      <p>The <a href="https://github.com/danielabrahamx/ai-infra/blob/main/08-speculative-decoding/specdec.py">decoder</a> follows <a href="https://proceedings.mlr.press/v202/leviathan23a.html">Leviathan, Kalman and Matias</a>. It accepts a proposed token with probability <code>min(1, p/q)</code>, where <code>p</code> and <code>q</code> are its target and draft probabilities. After a rejection, it samples from the probability mass the draft underrepresented, proportional to <code>max(0, p − q)</code>.</p>
+      <p>For each token, accepted proposals contribute <code>min(p, q)</code> to its probability. Replacements after rejection contribute <code>max(0, p − q)</code>. Together they give exactly <code>p</code>. The question is whether the code implements that rule correctly.</p>
+      <p>For the original prompt, each sampler generated three tokens for each of 6,000 seeds. The third slot allows a bonus token if both proposals pass. Only the first two tokens count towards the comparison.</p>
+      <table>
+        <thead><tr><th scope="col">Sampler</th><th scope="col">TV from exact target</th></tr></thead>
+        <tbody>
+          <tr><td>Target alone</td><td>0.0230</td></tr>
+          <tr><td>Draft alone, no verification</td><td>0.3413</td></tr>
+          <tr><td>Verified draft</td><td>0.0192</td></tr>
+          <tr><td>Verified prompt lookup</td><td>0.0225</td></tr>
+        </tbody>
+      </table>
+      <p class="note">Each row compares sampled frequencies with the exact target distribution. Prompt lookup proposes tokens copied from earlier in the prompt instead of using a second model.</p>
+      <p>Even the target alone misses its exact distribution by 0.0230 in this sample. The verified draft’s smaller number doesn’t make it better than the target. Both verified methods land close to the sampling baseline. The unverified draft clearly stands apart.</p>
+
+      <h2>What the test rules out</h2>
+      <p>The regression test requires a sampled TV below 0.05 for each verified sampler. Skipping verification would pass the greedy check but fail this test by a wide margin. The threshold applies to this experiment, not to samplers in general.</p>
+      <p>The exact comparison covers every history of one tiny model. The sampled comparison covers one prompt. Neither tells us whether an inference change affects how often a larger model refuses a request. That needs a direct test.</p>
+
+      <h2>Reproduce the experiment</h2>
+      <p>From the <a href="https://github.com/danielabrahamx/ai-infra">repository</a> root, run the following with Python 3.12 and <code>uv</code>. No GPU or model weights are needed.</p>
+      <pre><code>uv venv --python 3.12
+source .venv/bin/activate
+uv pip install --torch-backend cpu torch==2.15.0
+python 08-speculative-decoding/check_distribution.py</code></pre>
+      <p class="note">CPU · PyTorch 2.15.0 · transition table seed 1 · sampling seeds 0–5,999. See the <a href="https://github.com/danielabrahamx/ai-infra/blob/main/08-speculative-decoding/check_distribution.py">calculation</a> and <a href="https://github.com/danielabrahamx/ai-infra/blob/main/08-speculative-decoding/tests/test_specdec.py">regression tests</a>.</p>
+    </article>
+  </main>
+  <footer>Daniel Abraham · <a href="https://github.com/danielabrahamx/ai-infra">ai-infra</a> · Experiment and write-up developed with assistance from Codex.</footer>
+  <script>
+    const firstLogits = [-1.5617995262, 1.0984008312, -1.5725095272, -0.7063158751, 0.4367045164, 2.9860563278];
+    const afterFive = [0.8146255016, 0.9910179377, 3.4428172112, 1.0123589039, 2.5699822903, -2.6914100647];
+    const slider = document.querySelector('#scale');
+    const series = document.querySelectorAll('.series.draft');
+
+    function probabilities(logits, scale) {
+      const weights = logits.map(value => Math.exp(scale * value));
+      const sum = weights.reduce((total, value) => total + value, 0);
+      return weights.map(value => value / sum);
+    }
+
+    function updateDraft() {
+      const scale = slider.valueAsNumber;
+      const first = probabilities(firstLogits, scale)[5];
+      const next = probabilities(afterFive, scale);
+      const pairs = [first * next[2], first * next[4], 1 - first * (next[2] + next[4])];
+      document.querySelector('output').value = scale.toFixed(2) + '×';
+      series.forEach((row, index) => {
+        const label = (100 * pairs[index]).toFixed(2) + '%';
+        row.querySelector('i').style.setProperty('--amount', label);
+        row.querySelector('span').textContent = label;
+      });
+    }
+
+    slider.addEventListener('input', updateDraft);
+    document.querySelector('button').addEventListener('click', () => {
+      slider.value = slider.defaultValue;
+      updateDraft();
+    });
+    updateDraft();
+    document.querySelector('.control').hidden = false;
+    document.querySelector('.hint').hidden = false;
+  </script>
+</body>
+</html>

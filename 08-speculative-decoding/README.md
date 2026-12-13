@@ -8,7 +8,9 @@ Take a six-token model whose logits depend on the previous two tokens. Give the 
 
 For the prompt `[2, 3, 2, 3]`, enumerate all 36 possible next-token pairs. Compute each reference probability as `P(first | prompt) × P(second | prompt, first)`. Total variation (TV) is half the sum of absolute differences between the two probability tables. A distance of zero means identical distributions.
 
-**The draft alone matches all 30 greedy tokens but its exact TV distance from the target is 0.3495.** The sampling check catches the difference.
+**The draft alone matches all 30 greedy tokens but its exact TV distance from the target is 0.3495.** The probability of the opening pair `5 → 2` falls from 47.05% to 19.29%.
+
+The exact comparison also covers all 36 possible two-token histories for this fixed model. TV ranges from 0.2044 to 0.4182, with a median of 0.2857. The sampled results below use only the original prompt.
 
 | Sampler | Sampled TV from the exact target |
 |---|---:|

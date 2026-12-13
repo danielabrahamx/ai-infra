@@ -1,4 +1,7 @@
 """Compare two-token output distributions with an exactly enumerable CPU model."""
+from itertools import product
+from statistics import median
+
 import torch
 
 from specdec import ModelDraft, NgramDraft, baseline_generate, speculative_generate
@@ -30,11 +33,11 @@ def softer_draft(ids):
     return TARGET(ids) / 2
 
 
-def exact_joint(model):
-    first = torch.softmax(model(PROMPT)[-1].double(), dim=-1)
+def exact_joint(model, prompt=PROMPT):
+    first = torch.softmax(model(prompt)[-1].double(), dim=-1)
     rows = []
     for token in range(VOCAB):
-        prefix = torch.cat([PROMPT, torch.tensor([token])])
+        prefix = torch.cat([prompt, torch.tensor([token])])
         second = torch.softmax(model(prefix)[-1].double(), dim=-1)
         rows.append(first[token] * second)
     return torch.stack(rows)
@@ -53,13 +56,28 @@ def total_variation(left, right):
     return float((left - right).abs().sum() / 2)
 
 
+def context_distances():
+    """Enumerate every possible two-token history for this fixed transition table."""
+    distances = []
+    for history in product(range(VOCAB), repeat=2):
+        prompt = torch.tensor(history)
+        distances.append(total_variation(exact_joint(TARGET, prompt), exact_joint(softer_draft, prompt)))
+    return distances
+
+
 def run_check():
     reference = exact_joint(TARGET)
     print(f"PyTorch {torch.__version__}, CPU, seeds 0..{TRIALS - 1}")
     greedy_target = baseline_generate(TARGET, PROMPT, 30)
     greedy_draft = baseline_generate(softer_draft, PROMPT, 30)
     print(f"Greedy match (30 tokens): {torch.equal(greedy_target, greedy_draft)}")
-    print(f"Exact draft-only TV: {total_variation(reference, exact_joint(softer_draft)):.4f}")
+    draft = exact_joint(softer_draft)
+    print(f"Exact draft-only TV: {total_variation(reference, draft):.4f}")
+    for first, second in (reference > draft).nonzero().tolist():
+        print(f"Pair {first}, {second}: target {reference[first, second]:.2%}, draft {draft[first, second]:.2%}")
+    distances = context_distances()
+    print(f"Exact TV across {len(distances)} histories (min, median, max): "
+          f"{min(distances):.4f}, {median(distances):.4f}, {max(distances):.4f}")
     samplers = {
         "target only": lambda gen: baseline_generate(TARGET, PROMPT, 3, 1.0, gen),
         "draft only": lambda gen: baseline_generate(softer_draft, PROMPT, 3, 1.0, gen),
