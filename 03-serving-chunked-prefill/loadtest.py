@@ -1,42 +1,74 @@
-"""Load-test client for a vLLM OpenAI-compatible server. NOT YET RUN against a 70B server.
-Mix: many short chats (measure ITL) + a few long-context prompts (cause stalls).
-Prints one JSON line: TTFT, ITL, throughput. Needs aiohttp."""
+"""Open-loop vLLM load test. Measure client-side text gaps and server token counts."""
 import argparse, asyncio, json, random, time
 import aiohttp
+from sim import pct
 
-async def one(sess, url, model, prompt, max_tokens, stats):
+
+async def read_stream(lines):
+    stamps = []
+    tokens = None
+    async for line in lines:
+        if not line.startswith(b"data:"):
+            continue
+        data = line[5:].strip()
+        if data == b"[DONE]":
+            if not stamps:
+                raise ValueError("empty completion")
+            return stamps, tokens
+        event = json.loads(data)
+        if event.get("error") is not None:
+            raise ValueError("upstream stream error")
+        if event.get("usage"):
+            tokens = event["usage"].get("completion_tokens")
+        choices = event.get("choices") or []
+        if choices and choices[0].get("finish_reason") == "error":
+            raise ValueError("generation failed")
+        if choices and choices[0].get("text"):
+            stamps.append(time.perf_counter())
+    raise ValueError("stream ended before [DONE]")
+
+
+async def one(sess, url, model, prompt, max_tokens):
     body = {"model": model, "prompt": prompt, "max_tokens": max_tokens,
-            "stream": True, "temperature": 0}
-    t0 = time.perf_counter(); last = None
-    async with sess.post(url + "/v1/completions", json=body) as r:
-        async for line in r.content:
-            line = line.strip()
-            if not line.startswith(b"data:") or line.endswith(b"[DONE]"): continue
-            if not json.loads(line[5:])["choices"][0].get("text"): continue
-            now = time.perf_counter()
-            if last is None: stats["ttft"].append(now - t0)
-            else: stats["itl"].append(now - last)
-            stats["tokens"] += 1; last = now
+            "stream": True, "stream_options": {"include_usage": True}, "temperature": 0}
+    start = time.perf_counter()
+    async with sess.post(url + "/v1/completions", json=body) as response:
+        response.raise_for_status()
+        stamps, tokens = await read_stream(response.content)
+    return stamps[0] - start, [later - earlier for earlier, later in zip(stamps, stamps[1:])], tokens
 
-def pct(xs, p):
-    xs = sorted(xs); return xs[min(len(xs) - 1, int(len(xs) * p / 100))] if xs else None
+
+def summarize(results, wall):
+    ttft, gaps, counts = zip(*results)
+    itl = [gap for request in gaps for gap in request]
+    return {
+        "requests": len(results), "wall_s": wall,
+        "ttft_p50_s": pct(ttft, 50), "ttft_p99_s": pct(ttft, 99),
+        "itl_p50_s": pct(itl, 50) if itl else None,
+        "itl_p99_s": pct(itl, 99) if itl else None,
+        "itl_p999_s": pct(itl, 99.9) if itl else None,
+        "itl_max_s": max(itl, default=None),
+        "chunks_per_s": (len(itl) + len(results)) / wall,
+        "tok_per_s": sum(counts) / wall if None not in counts else None,
+    }
+
 
 async def main(a):
     rng = random.Random(0)
-    stats = {"ttft": [], "itl": [], "tokens": 0}
+    if a.n < 1 or a.rate <= 0:
+        raise ValueError("request count and rate must be positive")
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=3600)) as s:
         tasks, t0 = [], time.perf_counter()
-        for i in range(a.n):
+        for index in range(a.n):
+            if index:
+                await asyncio.sleep(rng.expovariate(a.rate))
             long = rng.random() < a.long_frac
             n_words = a.long_words if long else a.short_words   # ~1 token per word here
             tasks.append(asyncio.create_task(
-                one(s, a.url, a.model, "lorem " * n_words, a.max_tokens, stats)))
-            await asyncio.sleep(rng.expovariate(a.rate))
-        await asyncio.gather(*tasks)
+                one(s, a.url, a.model, "lorem " * n_words, a.max_tokens)))
+        results = await asyncio.gather(*tasks)
         wall = time.perf_counter() - t0
-    print(json.dumps({"label": a.label, "ttft_p50_s": pct(stats["ttft"], 50),
-        "ttft_p99_s": pct(stats["ttft"], 99), "itl_p50_s": pct(stats["itl"], 50),
-        "itl_p99_s": pct(stats["itl"], 99), "itl_p999_s": pct(stats["itl"], 99.9), "itl_max_s": max(stats["itl"]), "tok_per_s": stats["tokens"] / wall}))
+    print(json.dumps({"label": a.label, **summarize(results, wall)}, allow_nan=False))
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()

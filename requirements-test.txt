@@ -1,0 +1,5 @@
+-r 01-cuda-matmul/requirements.txt
+-r 03-serving-chunked-prefill/requirements.txt
+-r 08-speculative-decoding/requirements.txt
+-r 11-llm-gateway/requirements.txt
+jsonschema>=4

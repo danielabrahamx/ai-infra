@@ -28,8 +28,8 @@ python -m pip install -r requirements.txt
 python -m bench.mock_server --port 8099
 
 # 2. Run the sweep
-python -m bench.harness --base-url http://127.0.0.1:8099/v1 --model my-model \
-  --engine "vllm 0.6.3" --quantization awq-int4 \
+python -m bench.harness --base-url http://127.0.0.1:8099/v1 --model mock \
+  --engine mock --validation-only \
   --concurrency 1,2,4,8,16 --requests-per-level 32 --max-tokens 128 \
   --out results/my-run.json          # add --api-key-env OPENAI_API_KEY for hosted APIs
 
@@ -44,13 +44,13 @@ python -m pytest -q
 
 ## Status
 **Verified on CPU/host (run for real):**
-- All unit tests and an end-to-end harness run against the mock: `7 passed`.
+- Unit tests and an end-to-end harness run against the mock. The harness rejects truncated streams, malformed events and upstream errors, even after partial output.
 - A full sweep (c = 1, 2, 4, 8, 16; 0 errors) against the mock. Output: `results/example-mock-validation.json` and `.png`. Schema check passes.
 
 **Harness validation only.** The mock sleeps for fixed times and slows down with load by a formula I wrote. Its numbers prove that the harness measures and records correctly. They say **nothing** about any real model, engine, or GPU. The `gpu` field in that file is the host GPU. The mock did not use it.
 
 **NOT YET RUN (needs a real engine, and usually a GPU):**
-- No real-engine benchmark exists in this repo yet. To produce one, run the Quickstart against your server and fill `templates/teardown.md`. For example:
+- This harness has only been tested against a mock. The [vLLM runs in project 03](../03-serving-chunked-prefill) used a different client. To benchmark a real endpoint, omit `--validation-only` and fill `templates/teardown.md`. For example:
   `python -m bench.harness --base-url http://localhost:8000/v1 --model <model> --engine "vllm <ver>" --quantization <q> --out results/<name>.json`
 - Cost figures in the example use a placeholder price of $1.00/hr. Use your real price.
 

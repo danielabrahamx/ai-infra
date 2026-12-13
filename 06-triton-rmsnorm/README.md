@@ -11,7 +11,7 @@ A fused kernel loads a row once, computes in registers, and writes once. These o
 ## Files
 | File | Purpose |
 |---|---|
-| `kernels.py` | `rmsnorm_ref`, `softmax_ref` (torch) and `rmsnorm`, `softmax` (Triton). Triton import is guarded. |
+| `triton_ops.py` | `rmsnorm_ref`, `softmax_ref` (torch) and `rmsnorm`, `softmax` (Triton). Triton import is guarded. |
 | `bench.py` | `triton.testing.do_bench` vs `torch.nn.RMSNorm` / `torch.softmax`. Writes `bench_results.json/.md`. |
 | `tests/test_kernels.py` | CPU tests of the references. CUDA tests of the kernels (skipped without CUDA/Triton). |
 

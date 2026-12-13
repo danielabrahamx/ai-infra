@@ -1,7 +1,5 @@
-import sys, pathlib
-sys.path.insert(0, str(pathlib.Path(__file__).parent.parent))
 import pytest, torch
-import kernels
+import triton_ops as kernels
 
 cuda_triton = pytest.mark.skipif(not (kernels.HAS_TRITON and torch.cuda.is_available()),
                                  reason="needs Triton + CUDA")

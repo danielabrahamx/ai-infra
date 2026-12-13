@@ -1,4 +1,4 @@
-"""Fused RMSNorm and fused softmax: PyTorch references + Triton kernels.
+"""RMSNorm and softmax: PyTorch references and fused Triton kernels.
 
 The Triton import is guarded. Without Triton or CUDA only the references work.
 Each kernel handles one row per program (row length <= ~64K floats fits in one block).

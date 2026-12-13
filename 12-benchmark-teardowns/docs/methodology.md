@@ -15,7 +15,7 @@ Short rules. Follow them for every benchmark in this repo.
 - **Sweep.** Run several concurrency levels in one run, lowest first. Each level has at least `max(requests-per-level, 2 x c)` requests.
 - **Warmup.** Send a few requests first. They are discarded. This avoids cold-start, JIT, and cache effects.
 - **Workload.** Synthetic prompts from a seeded generator. Same seed gives the same prompts. Prompt length (`--prompt-words`) and `--max-tokens` are stored in the result. Synthetic prompts do not model real traffic. State this in the teardown.
-- **Errors.** Failed requests are counted, not hidden. A level with errors must be flagged in the teardown. Throughput counts successful requests only.
+- **Errors.** The harness requires a successful HTTP status, non-empty text and the final `[DONE]` event. Malformed data, explicit errors and truncated streams count as failures. Flag levels with errors in the teardown. Throughput counts successful requests only.
 
 ## What to record
 The harness stores: timestamp, harness version, endpoint, model, engine, quantization, workload, OS, Python, CPU, GPU (from `nvidia-smi`, else null), git commit. Add these by hand in the teardown:

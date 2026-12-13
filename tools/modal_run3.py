@@ -4,7 +4,7 @@ import subprocess, pathlib, time, urllib.request, os, modal
 import modal.experimental
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-IGN = ["**/.git/**", "**/__pycache__/**", "**/*_stdout.txt", "**/*_log.txt"]
+IGN = ["**/.git/**", "**/.venv/**", "**/__pycache__/**", "**/gpu_results/**", "**/*_stdout.txt", "**/*_log.txt"]
 image = (
     modal.Image.from_registry("nvidia/cuda:12.4.1-devel-ubuntu22.04", add_python="3.11")
     .pip_install("torch", "transformers<5", "huggingface-hub<1", "accelerate", "pandas", "pyarrow",

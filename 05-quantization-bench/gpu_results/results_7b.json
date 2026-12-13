@@ -18,6 +18,7 @@
       "backend": "vllm",
       "model": "Qwen/Qwen2.5-7B",
       "perplexity": 37247.54,
+      "invalid_reason": "Anomalous perplexity; generation was not checked. Exclude this run from comparisons.",
       "eval_tokens": 29970,
       "ms_per_token": 4.1,
       "peak_vram_MB": null,

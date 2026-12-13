@@ -1,39 +1,52 @@
 # ai-infra
 
-Twelve small projects on LLM inference infrastructure, from a CUDA matmul up to a model gateway.
-Each folder stands alone: short code, tests, one README, no framework.
+Twelve experiments in language model inference, from CUDA kernels to serving. Three questions are a good starting point.
 
-Every number in this repo is one of three kinds, and the READMEs say which:
-**measured** (ran on hardware), **simulated** (a model I wrote), or **not run**.
+## Can the wrong sampler pass a greedy decoding test?
 
-| # | Project | Topic | Status |
-|---|---|---|---|
-| 01 | [cuda-matmul](01-cuda-matmul) | Tiled CUDA matmul vs cuBLAS | Verified on H100. Tiled kernel ~15% of cuBLAS. |
-| 02 | [inference-physics](02-inference-physics) | Prefill/decode profiling, roofline, KV math | Verified on CPU and H100 (GPT-2, Qwen2.5-7B). |
-| 03 | [serving-chunked-prefill](03-serving-chunked-prefill) | Chunked prefill scheduler sim, vLLM tuning | Simulated + real vLLM runs on 7B and 72B. Small real stall (151 ms max) on 7B. |
-| 04 | [prefix-aware-router](04-prefix-aware-router) | Prefix-hash routing for KV reuse | Simulation verified. |
-| 05 | [quantization-bench](05-quantization-bench) | INT8/INT4/FP8 quality vs cost | CPU INT8/INT4 and H100 bf16/GPTQ/AWQ run. FP8 result invalid. |
-| 06 | [triton-rmsnorm](06-triton-rmsnorm) | Fused Triton RMSNorm and softmax | Verified on H100. Softmax up to 2.75x vs PyTorch. |
-| 07 | [distributed-inference](07-distributed-inference) | TP/PP/EP communication cost | Model + NCCL on 8xH100 single node. 405B not run. |
-| 08 | [speculative-decoding](08-speculative-decoding) | Draft/verify decoding | CPU verified. |
-| 09 | [multinode-interconnects](09-multinode-interconnects) | NCCL sweeps, KV transfer cost | NCCL sweep on 8xH100 single node. Multi-node/IB not run. |
-| 10 | [gpu-queue-autoscaler](10-gpu-queue-autoscaler) | Queue-based GPU autoscaling | Simulation verified. |
-| 11 | [llm-gateway](11-llm-gateway) | Complexity-based model routing | Mock upstreams verified. |
-| 12 | [benchmark-teardowns](12-benchmark-teardowns) | Benchmark harness and method | Harness validated on a mock. |
+**Yes.** Halving a model's logits keeps the most likely token at every step. In a six-token model, that change alone moved the distribution of the next two tokens **0.3495** in total variation distance. A greedy test missed it completely.
 
-## Run it
-```
-cd 02-inference-physics
-python -m pip install -r requirements.txt
+[Speculative decoding](08-speculative-decoding) uses this altered model as a draft. With target verification, the sampled distance fell to **0.0192** across 6,000 seeds. Sampling directly from the target gave **0.0230**. Those last two numbers include sampling noise. The experiment checks one prompt against all 36 possible token pairs, not just the most common output.
+
+Run the [distribution check](08-speculative-decoding/check_distribution.py) on CPU without downloading any model weights:
+
+```bash
+uv venv --python 3.12
+source .venv/bin/activate
+uv pip install --torch-backend cpu -r requirements-test.txt
+python 08-speculative-decoding/check_distribution.py
 python -m pytest -q
 ```
-CPU tests need no GPU. GPU results came from Modal. To reproduce them:
-`modal run tools/modal_run.py --stage 01` (stages 01, 02, 05, 06) and `tools/modal_run2.py` (03, 07, 09) and `tools/modal_run3.py` (03, 05).
 
-## What was and was not run
-- GPU results are from one Modal H100, or one 8xH100 node for NCCL. Single runs, no confidence intervals.
-- Stage 03 real stall is small: 151 ms max on a 7B model. The 72B run only reported p99, so it cannot show stalls.
-- Stage 05 FP8 gave an invalid perplexity. The cause is not found.
-- Not run: 405B (needs gated weights and about 8 H100), multi-node and InfiniBand (the Modal workspace allows 10 GPUs, a multi-node job needs 16), Nsight traces (`nsys` would not install).
+The suite skips CUDA tests without a GPU and the GPT-2 integration test without cached weights. Each project also has its own requirements and tests.
 
-MIT licence.
+## What does INT4 compression cost in prediction quality?
+
+On 10,220 scored tokens from WikiText-2, GPT-2 perplexity was 40.462 at full precision. Reducing INT4 group size from 128 to 32 improved perplexity from 47.701 to 44.077 at an estimated cost of 3.8 MiB of extra scale storage. This was a CPU weight simulation, not an INT4 speed measurement. [Method](05-quantization-bench) · [Results](05-quantization-bench/results_cpu.json)
+
+## Does chunked prefill reduce streaming pauses?
+
+On Qwen2.5-7B-Instruct, the longest observed gap fell from 151 ms to 27 ms with a 512-token budget. The 99.9th percentile **increased** from 8.7 ms to 14.5 ms. These are single runs on one H100, not a general recommendation. [Workload and limitations](03-serving-chunked-prefill) · [Unchunked](03-serving-chunked-prefill/gpu_results/load2_7b_unchunked.txt) · [Chunked](03-serving-chunked-prefill/gpu_results/load2_7b_chunk512.txt)
+
+## Project index
+
+| Project | Evidence | Boundary |
+|---|---|---|
+| [01 · CUDA matrix multiplication](01-cuda-matmul) | [H100 run](01-cuda-matmul/gpu_results/run.txt) | Tiled kernel reached 15% of cuBLAS throughput at 4096³. |
+| [02 · Inference profiling](02-inference-physics) | [Qwen2.5-7B profile](02-inference-physics/gpu_results/run_7b.txt) | Includes profiler overhead. No Nsight trace. |
+| [03 · Chunked prefill](03-serving-chunked-prefill) | [Simulation](03-serving-chunked-prefill/results.csv) and [vLLM runs](03-serving-chunked-prefill/gpu_results) | 7B and 72B. Only the later 7B runs record maximum gaps. |
+| [04 · Prefix routing](04-prefix-aware-router) | [Mock replicas](04-prefix-aware-router/demo.py) | Simulated cache hits, not production traffic. |
+| [05 · Quantisation](05-quantization-bench) | [CPU](05-quantization-bench/results_cpu.md) and [H100](05-quantization-bench/gpu_results/results_7b_int4.md) | Excluded both FP8 runs after invalid quality results. |
+| [06 · Triton RMSNorm and softmax](06-triton-rmsnorm) | [H100 timings](06-triton-rmsnorm/gpu_results/bench.md) | Kernel timings at fixed shapes, not model speedups. |
+| [07 · Distributed inference](07-distributed-inference) | [Cost model](07-distributed-inference/commcost.py) and [NCCL](07-distributed-inference/gpu_results) | One node. No 405B model run. |
+| [08 · Speculative decoding](08-speculative-decoding) | [Sampler tests](08-speculative-decoding/tests/test_specdec.py) and [GPT-2 demo](08-speculative-decoding/demo.py) | Counts target passes without a KV cache. |
+| [09 · Interconnects](09-multinode-interconnects) | [NCCL sweep](09-multinode-interconnects/gpu_results) | Up to eight H100s on one node. No inter-node measurements. |
+| [10 · Queue autoscaling](10-gpu-queue-autoscaler) | [Simulation](10-gpu-queue-autoscaler/autoscaler/demo.py) | No live GPU provisioning. |
+| [11 · Model gateway](11-llm-gateway) | [Routing and failover tests](11-llm-gateway/tests/test_gateway.py) | Mock upstreams. |
+| [12 · Benchmark harness](12-benchmark-teardowns) | [Validation run](12-benchmark-teardowns/results/example-mock-validation.json) | Synthetic endpoint, not a model benchmark. |
+
+## GPU runs
+
+The [Modal scripts](tools) record the workloads for one H100 (01, 02, 03, 05, 06), four H100s (03, 72B) and eight H100s (07, 09). They require a Modal account, incur compute charges and can overwrite archived results. The runs were not repeated to estimate uncertainty. Library versions are not locked, so a rerun can differ.
+
+[MIT licence](LICENSE)

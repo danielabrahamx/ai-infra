@@ -1,4 +1,4 @@
-"""GPU benchmark: FP16 vs AWQ / GPTQ / FP8 on wikitext-2. NOT YET RUN (needs CUDA).
+"""GPU benchmark: FP16 vs AWQ / GPTQ / FP8 on wikitext-2 (needs CUDA).
 
 Backends:
   hf   : transformers, FP16, or a pre-quantized AWQ/GPTQ checkpoint (needs autoawq / gptqmodel).
@@ -26,6 +26,22 @@ def run_hf(a, text):
     return ppl, n, lat
 
 
+def prompt_nll(ids, logprobs):
+    """Score every observed token except the first, which has no context."""
+    if logprobs is None or len(logprobs) != len(ids):
+        raise ValueError("prompt logprobs must align with the full prompt")
+    loss = 0.0
+    for index, token in enumerate(ids[1:], start=1):
+        scores = logprobs[index]
+        if not scores or token not in scores:
+            raise ValueError(f"missing observed token at position {index}")
+        logprob = scores[token].logprob
+        if not math.isfinite(logprob) or logprob > 0:
+            raise ValueError(f"invalid log probability at position {index}: {logprob}")
+        loss -= logprob
+    return loss
+
+
 def run_vllm(a, text):
     from vllm import LLM, SamplingParams
     llm = LLM(a.model, quantization=a.quant if a.quant != "none" else None, dtype="float16" if a.quant in ("awq", "gptq") else "bfloat16",  # AWQ kernels need fp16
@@ -38,8 +54,10 @@ def run_vllm(a, text):
         c = ids[i:i + a.max_len]
         if len(c) < 2: break
         out = llm.generate([{"prompt_token_ids": c}], sp, use_tqdm=False)[0]
-        for t, lp in zip(c[1:], out.prompt_logprobs[1:]):
-            nll -= lp[t].logprob; n += 1
+        nll += prompt_nll(c, out.prompt_logprobs)
+        n += len(c) - 1
+    if not n:
+        raise ValueError("perplexity requires at least one predicted token")
     ppl = math.exp(nll / n)
     sp = SamplingParams(max_tokens=64, min_tokens=64, temperature=0)
     llm.generate(["The quick brown fox"], sp, use_tqdm=False)

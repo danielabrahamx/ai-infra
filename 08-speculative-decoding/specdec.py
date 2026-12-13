@@ -71,7 +71,7 @@ class NgramDraft:
 # ---------------------------------------------------------------- stats
 @dataclass
 class Stats:
-    proposed: int = 0        # draft tokens offered to the target
+    proposed: int = 0
     accepted: int = 0        # draft tokens kept
     target_calls: int = 0    # target forward passes
     new_tokens: int = 0      # tokens produced
@@ -88,13 +88,14 @@ class Stats:
 # ---------------------------------------------------------------- core
 def speculative_generate(target_fn, draft, prompt_ids, max_new, k=4,
                          temperature=0.0, gen=None):
-    """Return (ids including prompt, Stats)."""
+    """Return ids and stats. Each target call emits one correction or bonus token."""
     gen = gen or torch.Generator().manual_seed(0)
     ids = prompt_ids.clone()
     n0 = len(ids)
     st = Stats()
     while len(ids) - n0 < max_new:
-        toks, qs = draft.propose(ids, k, gen)
+        remaining = max_new - (len(ids) - n0)
+        toks, qs = draft.propose(ids, min(k, remaining - 1), gen)
         # One target pass over prefix + all draft tokens.
         full = torch.cat([ids, torch.tensor(toks, dtype=ids.dtype)]) if toks else ids
         logits = target_fn(full)
@@ -116,7 +117,6 @@ def speculative_generate(target_fn, draft, prompt_ids, max_new, k=4,
             # All accepted: free bonus token from the target.
             out.append(sample(probs_row(logits[base + len(toks)], temperature), gen))
         ids = torch.cat([ids, torch.tensor(out, dtype=ids.dtype)])
-    ids = ids[: n0 + max_new]  # trimming a prefix keeps the distribution
     st.new_tokens = len(ids) - n0
     return ids, st
 

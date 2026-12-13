@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 
 import httpx
 
-HARNESS_VERSION = "0.1.0"
+HARNESS_VERSION = "0.2.0"
 WORDS = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau".split()
 
 
@@ -51,17 +51,23 @@ async def one_request(client: httpx.AsyncClient, url: str, headers: dict, payloa
                 await r.aread()
                 return {"ok": False, "error": f"HTTP {r.status_code}", "e2e_ms": (time.perf_counter() - t0) * 1000}
             async for line in r.aiter_lines():
-                if not line.startswith("data:") or line.strip() == "data: [DONE]":
+                if not line.startswith("data:"):
                     continue
-                try:
-                    obj = json.loads(line[5:])
-                except ValueError:
-                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    break
+                obj = json.loads(data)
+                if obj.get("error") is not None:
+                    raise ValueError("upstream stream error")
                 if obj.get("usage"):
                     usage_tokens = obj["usage"].get("completion_tokens")
                 ch = obj.get("choices") or []
+                if ch and ch[0].get("finish_reason") == "error":
+                    raise ValueError("generation failed")
                 if ch and (ch[0].get("delta") or {}).get("content"):
                     stamps.append(time.perf_counter())
+            else:
+                err = "stream ended before [DONE]"
     except Exception as ex:  # noqa: BLE001 - record any failure as an error sample
         err = f"{type(ex).__name__}: {ex}"
     e2e = (time.perf_counter() - t0) * 1000
@@ -69,7 +75,7 @@ async def one_request(client: httpx.AsyncClient, url: str, headers: dict, payloa
         return {"ok": False, "error": err or "no tokens", "e2e_ms": e2e}
     return {"ok": True, "ttft_ms": (stamps[0] - t0) * 1000,
             "itl_ms": [(b - a) * 1000 for a, b in zip(stamps, stamps[1:])],
-            "tokens": usage_tokens or len(stamps), "e2e_ms": e2e}
+            "tokens": usage_tokens if usage_tokens is not None else len(stamps), "e2e_ms": e2e}
 
 
 async def run_level(args, concurrency: int, n_requests: int, seed0: int) -> dict:

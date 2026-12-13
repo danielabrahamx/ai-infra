@@ -3,7 +3,7 @@ NOT YET RUN on this machine (needs CUDA + Triton). Usage: python bench.py [--out
 """
 import argparse
 import torch
-from kernels import HAS_TRITON, rmsnorm, softmax
+from triton_ops import HAS_TRITON, rmsnorm, softmax
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--out", default="bench_results")

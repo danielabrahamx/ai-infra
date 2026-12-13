@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import numpy as np
 import pytest
 from matmul_ref import matmul_naive, matmul_tiled, TILE
@@ -28,5 +30,5 @@ def test_identity():
 
 def test_cuda_source_has_tiling():
     # Guard: the .cu file must keep shared-memory tiling and a TILE macro.
-    src = open("src/kernels.cuh").read()
+    src = (Path(__file__).parent / "src" / "kernels.cuh").read_text()
     assert "__shared__" in src and "__syncthreads" in src and "#define TILE" in src

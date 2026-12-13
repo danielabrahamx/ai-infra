@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# NOT YET RUN. Needs 4x80GB GPUs (e.g. 4xA100/H100) and vLLM installed.
-# Usage: MAX_BATCHED=2048 CHUNKED=1 ./launch_vllm.sh
-# Tune: sweep MAX_BATCHED in 512 1024 2048 4096 8192 with CHUNKED=1, plus CHUNKED=0.
 set -euo pipefail
 MODEL="${MODEL:-meta-llama/Llama-3.1-70B-Instruct}"
 TP="${TP:-4}"

@@ -1,9 +1,11 @@
 """Tests: unit math, plus a real end-to-end run of the harness against the local mock server."""
+import asyncio
 import json
 import socket
 import threading
 import time
 
+import httpx
 import pytest
 import uvicorn
 
@@ -69,9 +71,21 @@ def test_harness_end_to_end(server, tmp_path):
 def test_harness_counts_errors():
     # Nothing listens on port 9: every request must be recorded as an error, not crash the run.
     args = harness.parse(["--base-url", "http://127.0.0.1:9/v1", "--model", "m", "--out", "x", "--timeout", "2"])
-    import asyncio
     lv = asyncio.run(harness.run_level(args, 2, 4, 0))
     assert lv["errors"] == 4 and lv["throughput_tok_s"] == 0
+
+
+@pytest.mark.parametrize("ending", ["", 'data: {"error":{"message":"failed"}}\n\ndata: [DONE]',
+                                    "data: malformed\n\ndata: [DONE]"])
+def test_partial_output_is_not_a_success(ending):
+    stream = 'data: {"choices":[{"delta":{"content":"partial"}}]}\n\n' + ending
+
+    async def run():
+        transport = httpx.MockTransport(lambda request: httpx.Response(200, text=stream))
+        async with httpx.AsyncClient(transport=transport) as client:
+            return await harness.one_request(client, "http://mock", {}, {})
+
+    assert not asyncio.run(run())["ok"]
 
 
 def test_validate_rejects_bad():

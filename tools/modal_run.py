@@ -7,7 +7,7 @@ image = (
     modal.Image.from_registry("nvidia/cuda:12.4.1-devel-ubuntu22.04", add_python="3.11")
     .pip_install("torch", "transformers<5", "huggingface-hub<1", "accelerate", "pandas",
                  "pyarrow", "triton", "pytest", "numpy", "vllm")
-    .add_local_dir(str(ROOT), "/repo", ignore=["**/.git/**", "**/__pycache__/**"])
+    .add_local_dir(str(ROOT), "/repo", ignore=["**/.git/**", "**/.venv/**", "**/__pycache__/**", "**/gpu_results/**"])
 )
 app = modal.App("ai-infra", image=image)
 

@@ -1,6 +1,6 @@
 # 03 - Serving: chunked prefill
 
-Roadmap stage 3 (AI Infrastructure Engineering series). A simulator of why long prompts can stall decode and how chunked prefill trades that stall against TTFT, plus a real vLLM check. The real check (7B, one H100) did not reproduce the stall. See "Real GPU results".
+**Does chunking long prompts reduce pauses for other users?** In the 7B runs, the longest gap between streamed text chunks fell from 151 ms to 27 ms at a budget of 512 tokens. The 99.9th percentile moved the other way, from 8.7 ms to 14.5 ms. The choice of metric changes the conclusion.
 
 ## What is here
 - `sim.py` - pure-python discrete-event simulator of continuous batching, chunked vs unchunked prefill.
@@ -41,29 +41,31 @@ How to read:
 - Throughput is the same in this model. Real GPUs differ (small chunks lose efficiency).
 - p99 hides the stall because stalls are rare per token. Read p99.9.
 
-## Status
-- Verified on CPU: simulator, 4 tests pass, sweep, CSV, plot.
-- **Run on Modal (1x H100, vLLM 0.19, Qwen2.5-7B-Instruct, not 70B)**: `launch_vllm.sh` and `loadtest.py`. See "Real GPU results". The 70B / 4-GPU run is **NOT YET RUN**.
-  ```
-  CHUNKED=1 MAX_BATCHED=2048 ./launch_vllm.sh
-  python loadtest.py --label chunked-2048
-  ./tune.sh      # full sweep
-  ```
-- vLLM flag names change between versions. Check `vllm serve --help`.
+## GPU observations (Modal, vLLM 0.19)
 
-## Real GPU results (Modal, vLLM 0.19)
-Single runs. Read max and p99.9 inter-token latency (ITL). p99 cannot see the stall: few tokens are affected.
+**Qwen2.5-7B-Instruct, 1x H100.** One run per configuration. 120 requests, Poisson arrivals at 3 req/s, 20% probability of a long prompt (8,000 rather than 300 words), up to 128 output tokens. TTFT measures time to first text. The client used non-empty text chunks as a proxy for tokens. These are client-side gaps, not GPU timings.
 
-**Qwen2.5-7B-Instruct, 1x H100.** 120 requests at 3 req/s, 20% long prompts (about 8000 words), 128 output tokens.
-
-| Config | TTFT p50 | TTFT p99 | ITL p50 | ITL p99 | ITL p99.9 | ITL max | tok/s |
+| Config | TTFT p50 | TTFT p99 | Gap p50 | Gap p99 | Gap p99.9 | Gap max | Chunks/s |
 |---|---|---|---|---|---|---|---|
-| unchunked | 23 ms | 202 ms | 6.1 ms | 6.8 ms | 8.7 ms | 151 ms | 343 |
-| chunk 512 | 23 ms | 119 ms | 6.0 ms | 7.1 ms | 14.5 ms | 27 ms | 344 |
-| chunk 2048 | 23 ms | 63 ms | 6.0 ms | 6.9 ms | 18.2 ms | 67 ms | 344 |
+| [unchunked](gpu_results/load2_7b_unchunked.txt) | 22.7 ms | 201.5 ms | 6.1 ms | 6.8 ms | 8.7 ms | 151 ms | 343 |
+| [chunk 512](gpu_results/load2_7b_chunk512.txt) | 22.5 ms | 119.3 ms | 6.0 ms | 7.1 ms | 14.5 ms | 27 ms | 344 |
+| [chunk 2048](gpu_results/load2_7b_chunk2048.txt) | 22.5 ms | 63.2 ms | 6.0 ms | 6.9 ms | 18.2 ms | 67 ms | 344 |
 
-Result: unchunked prefill produced one 151 ms decode stall. Chunking cut the worst stall to 27 ms (512) and 67 ms (2048). Throughput did not change. Chunking did not raise TTFT here. The stall is real but small: a 7B model on an H100 prefills 8000 words in about 150 ms. The simulator's multi-second stalls come from its assumed step costs, not from this hardware.
+The [simulation](results.csv) predicts a much larger effect. It uses assumed costs and a different workload. The hardware runs also reuse the same prompt prefix, so cache reuse could matter. The summaries do not identify what caused the largest gap. Similar output rates at a fixed offered load do not establish equal serving capacity.
 
-**Qwen2.5-72B-Instruct, 4x H100 (TP=4).** 60 requests at 2 req/s, 20% long (14000 words). This run only reported p99, so it cannot show the stall. TTFT p99 was 1.06 s (unchunked), 1.21 s (chunk 1024), 1.13 s (chunk 4096). ITL p99 was 18.7, 21.9 and 18.6 ms. Throughput was 225 tok/s in all three. Not rerun with p99.9 to save cost.
+**Qwen2.5-72B-Instruct, 4x H100 (TP=4).** 60 requests at 2 req/s, 20% chance of a 14,000-word prompt. TTFT p99 was 1.06 s (unchunked), 1.21 s (chunk 1024), 1.13 s (chunk 4096). Gap p99 was 18.7, 21.9 and 18.6 ms. The [archived summaries](gpu_results/) lack p99.9 and maximum gaps, so they cannot answer the same question. Llama 3.1 70B was not tested.
 
-Raw: `gpu_results/`. The first 7B run (`load_*.txt`, 60 requests) also lacks p99.9.
+## Repeat the 7B workload
+
+Start the server in one terminal and the client in another once the server is ready. See [the original sweep](../tools/modal_run3.py) for all three configurations.
+
+```bash
+MODEL=Qwen/Qwen2.5-7B-Instruct TP=1 MAX_LEN=16384 CHUNKED=1 MAX_BATCHED=512 bash launch_vllm.sh
+```
+
+```bash
+python loadtest.py --model Qwen/Qwen2.5-7B-Instruct --n 120 --rate 3 \
+  --long-frac 0.2 --long-words 8000 --max-tokens 128 --label 7b_chunk512
+```
+
+The archived runs used index `floor(n * p / 100)` capped at the last sample and included an extra arrival delay after the last dispatch. The current client uses nearest rank, stops the clock when requests finish and rejects incomplete streams. `itl_*` still measures gaps between text chunks. `tok_per_s` now requires server token counts; otherwise it is null. The archived summaries cannot be recomputed without the original event times.

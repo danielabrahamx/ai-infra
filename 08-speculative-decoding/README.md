@@ -1,85 +1,64 @@
-# 08 - Speculative Decoding
+# Speculative decoding: what does a greedy test miss?
 
-**Roadmap stage 8 of 12 (AI Infrastructure Engineering).**
+The [decoder](specdec.py) lets a draft propose tokens and a target verify them in a single forward pass. The goal is to reduce target calls without changing the distribution of generated text. Matching greedy output tests only the most likely token at each step.
 
-## What and why
-Decoding is memory-bound. One token per target pass wastes compute. Speculative decoding
-lets a cheap *draft* propose `k` tokens. The *target* checks all of them in one pass.
-With rejection sampling (Leviathan et al., 2023) the output has exactly the target's distribution.
+## A control that passes the wrong test
 
-## Files
-- `specdec.py` - the algorithm. `speculative_generate`, `baseline_generate`, `ModelDraft`, `NgramDraft`, `Stats`.
-- `demo.py` - gpt2 (target) + distilgpt2 (draft) on CPU.
-- `tests/test_specdec.py` - correctness tests.
+Take a six-token model whose logits depend on the previous two tokens. Give the draft exactly half the target logits. This keeps every argmax unchanged but makes less likely tokens more probable at temperature 1. Returning the draft directly is a deliberately incorrect sampler.
 
-## Algorithm
-1. Draft gives tokens `x_1..x_k` with distributions `q_i`.
-2. Target runs once over prefix + `x_1..x_k`. It gives `p_0..p_k`.
-3. For each `i`: accept `x_i` with probability `min(1, p_i(x_i)/q_i(x_i))`.
-4. On the first reject: sample from `norm(max(0, p_i - q_i))`. Stop.
-5. If all accepted: sample one bonus token from `p_k`.
+For the prompt `[2, 3, 2, 3]`, enumerate all 36 possible next-token pairs. Compute each reference probability as `P(first | prompt) × P(second | prompt, first)`. Total variation (TV) is half the sum of absolute differences between the two probability tables. A distance of zero means identical distributions.
 
-Temperature 0 uses one-hot distributions in the same code. The result is exact greedy decoding.
-Prompt-lookup (n-gram) drafting needs no model. It copies the text after the last match of the final n-gram.
-Its `q` is one-hot, so the same acceptance rule applies.
+**The draft alone matches all 30 greedy tokens but its exact TV distance from the target is 0.3495.** The sampling check catches the difference.
 
-Metrics (`Stats`): acceptance rate = accepted / proposed. Tokens per target call. Target calls.
+| Sampler | Sampled TV from the exact target |
+|---|---:|
+| Target alone, to measure sampling noise | 0.0230 |
+| Draft alone, deliberately unverified | 0.3413 |
+| Draft with target verification | 0.0192 |
+| Prompt lookup with target verification | 0.0225 |
 
-## Quickstart
+[Reproduce the calculation](check_distribution.py) with PyTorch 2.15.0 on CPU. Each row uses seeds 0–5,999, temperature 1 and the same prompt. Generate three tokens with up to two proposals per pass, then score the first two. The third slot lets the decoder exercise the bonus-token path. No model download is needed.
+
 ```bash
-python -m pip install -r requirements.txt
-python -m pytest -q            # 10 tests, about 3 min on CPU
-python demo.py                 # greedy
-python demo.py --temperature 0.8 --k 4
+cd 08-speculative-decoding
+python check_distribution.py
+python -m pytest -q
 ```
 
-## Tests (all pass)
-- Distribution test: toy 6-token models, 6000 seeds, 2-token joint. Total variation to the exact target joint < 0.05. Draft model and n-gram draft.
-- Power test: a wrong sampler (draft-only) fails the same bound (TV > 0.08). So the test can detect errors.
-- Greedy equality: speculative output equals target-only output, k in {1,3,5}, both drafts.
-- Real gpt2/distilgpt2 greedy equality.
-- Perfect draft gives acceptance 1.0. Stats are consistent. N-gram lookup is correct.
+The [tests](tests/test_specdec.py) require sampled TV below 0.05 for both draft types and above 0.08 for the negative control. These are regression thresholds for this fixture, not confidence intervals. The verified draft scoring below the target-only sample does not mean it is more accurate. This check cannot establish equivalence on other prompts or longer sequences.
 
-## Results: real run on CPU (gpt2 target, distilgpt2 draft, k=4, 64 new tokens)
-Greedy (`python demo.py`):
+## How verification works
 
-| Prompt | Draft | Acceptance | Tokens / target call | Target calls (baseline 64) | Same as baseline |
-|---|---|---|---|---|---|
-| free text | distilgpt2 | 0.733 (44/60) | 2.78 | 23 | yes |
-| free text | n-gram | 0.387 (12/31) | 1.19 | 54 | yes |
-| repetitive | distilgpt2 | 0.852 (46/54) | 3.56 | 18 | yes |
-| repetitive | n-gram | 0.962 (50/52) | 4.57 | 14 | yes |
+1. Propose up to `k` tokens. Keep the draft distribution `q` at each position.
+2. Score the prefix and proposals in one target pass to obtain `p` for each position.
+3. Accept a proposed token `x` with probability `min(1, p(x) / q(x))`.
+4. At the first rejection, draw a replacement from the normalised positive part of `p - q`. Discard the rest of the proposals.
+5. If all proposals pass, draw one bonus token from the target.
 
-Sampling, temperature 0.8 (`python demo.py --temperature 0.8`). Output is random, so no equality check applies. Distribution equality is covered by the tests.
+This follows [Leviathan, Kalman and Matias (2023)](https://proceedings.mlr.press/v202/leviathan23a.html). At temperature zero the distributions are one-hot. The prompt-lookup draft copies what followed an earlier matching n-gram and also uses one-hot proposals.
 
-| Prompt | Draft | Acceptance | Tokens / target call | Target calls (baseline 64) |
-|---|---|---|---|---|
-| free text | distilgpt2 | 0.733 (44/60) | 3.05 | 21 |
-| free text | n-gram | 0.000 (0/13) | 1.00 | 64 |
-| repetitive | distilgpt2 | 0.842 (48/57) | 3.37 | 19 |
-| repetitive | n-gram | 0.714 (25/35) | 1.64 | 39 |
+Each target call contributes one replacement or bonus token. The decoder reserves space for that token in the final round, so `accepted + target_calls == new_tokens`. Acceptance is the fraction of proposals **actually checked** that were accepted. A discarded suffix after a rejection is not in the denominator.
 
-Each row is one seed and one 64-token sample. Treat the numbers as single runs, not averages.
+## GPT-2 on CPU
 
-Wall time: **not a valid speed result.** This implementation has no KV cache. It recomputes the full prefix on every pass,
-and the draft pays that cost too. Timing on a shared Windows CPU was noisy (for example, n-gram on repetitive text took 25 s vs 87 s baseline,
-but distilgpt2 drafting took longer than baseline). The reliable numbers are acceptance rate and target calls.
-Raw output: `demo_greedy.txt`, `demo_t0.8.txt`.
+The [demo](demo.py) uses GPT-2 as the target and either DistilGPT-2 or prompt lookup as the draft. Each run generates 64 tokens with `k=4`, seed 1. Target-only decoding needs 64 calls. The prompts are in the script.
 
-## Roadmap design: local 3B draft + cloud 70B verify (NOT YET RUN)
-- Draft: a 3B model on a local GPU or CPU. Proposes `k` tokens with their `q` distributions.
-- Verify: a 70B model in the cloud. One request carries the prefix and the `k` draft tokens. It returns the accepted count, the correction/bonus token, and (for sampling) nothing else, since the server holds `p`.
-- Network cost: one round trip per `k+1` tokens. Speedup needs `(tokens per round) / RTT` to beat local 70B decoding.
-  Expected tokens per round = `(1 - a^(k+1)) / (1 - a)` for acceptance rate `a` (Leviathan et al.).
-  Example: a=0.7, k=4 gives 2.77 tokens per round (formula only, not measured).
-- Privacy and cost: the server sees the prompt and the draft tokens. Send only token ids. Bill by verify call.
-- Work to do: KV cache on both sides, batched verify API, tree drafts, measure `a` for real 3B/70B pairs (same tokenizer family needed, e.g. Llama-3.2-3B with Llama-3.1-70B).
-- Reproduce when hardware and API access exist: load both models via `hf_logits_fn` (or vLLM `--speculative-config`), run `demo.py` with those names, and record acceptance.
+```bash
+python demo.py
+python demo.py --temperature 0.8
+```
 
-## Status
-| Item | State |
-|---|---|
-| Algorithm, greedy equivalence, distribution tests | Verified on CPU (10 passed) |
-| gpt2 / distilgpt2 acceptance demo | Run on CPU (above) |
-| KV-cache implementation, real speedup | NOT YET DONE. Needs cache + a GPU to be meaningful. |
-| 3B local + 70B cloud pipeline | NOT YET RUN |
+| Greedy prompt | Draft | Accepted / checked | Target calls | Same tokens as target alone? |
+|---|---|---:|---:|---|
+| Free text | DistilGPT-2 | 41 / 57 | 23 | Yes |
+| Free text | Prompt lookup | 10 / 29 | 54 | Yes |
+| Repetitive | DistilGPT-2 | 46 / 54 | 18 | Yes |
+| Repetitive | Prompt lookup | 50 / 52 | 14 | Yes |
+
+Prompt lookup needed fewer calls than DistilGPT-2 on the repetitive prompt and more on free text. Two prompts cannot establish which draft is generally better. At nonzero temperature, individual samples need not match. The toy model above makes a distribution check possible.
+
+**Correction:** the original implementation proposed a full block near the output limit, counted accepted tokens, then trimmed the sequence. For free text with DistilGPT-2 it reported 44 accepted tokens plus 23 target calls for a 64-token output. The corrected count is 41. The [regression test](tests/test_specdec.py) checks budgets on both sides of a block boundary.
+
+Raw output: [greedy](demo_greedy.txt) and [temperature 0.8](demo_t0.8.txt). Both ran on 13 December 2026 on a shared ARM64 CPU with one PyTorch thread, PyTorch 2.15.0 and Transformers 5.27.1. Model revisions: `gpt2` at `607a30d783dfa663caf39e06633721c8d4cfcd7e`, `distilgpt2` at `2290a62682d06624634c1f46a6ad5be0f47f38aa`.
+
+This implementation recomputes the entire prefix without a KV cache. Fewer target calls do not imply a wall-clock speedup. No remote draft/verify pipeline was tested.
