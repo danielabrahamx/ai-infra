@@ -44,7 +44,7 @@
     p { margin: .8em 0; text-wrap: pretty; }
     .lead { font-size: clamp(1.33rem, 3.1vw, 1.55rem); line-height: 1.4; margin-top: 1.3rem; }
     .lead strong { font-weight: 500; color: var(--accent); }
-    code, pre, output, .series span, td:last-child { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+    code, pre, output, .series span, td:not(:first-child) { font-family: var(--mono); font-variant-numeric: tabular-nums; }
     code { font-size: .82em; }
     figure { margin: 2rem 0; padding: 1.2rem 0 1rem; border-block: 1px solid var(--ink); }
     .title-row b { font-size: 1.06rem; letter-spacing: -.02em; }
@@ -66,7 +66,7 @@
     table { margin: 1.25rem 0 .7rem; width: 100%; border-collapse: collapse; }
     th, td { padding: .67rem 0; text-align: left; border-bottom: 1px solid var(--line); }
     th { border-color: var(--ink); }
-    :is(td, th):last-child { text-align: right; padding-left: .7rem; }
+    :is(td, th):not(:first-child) { text-align: right; padding-left: .7rem; }
     pre { padding: 1rem; font-size: 1rem; line-height: 1.6; background: var(--track); overflow-x: auto; }
     footer { border-top: 1px solid var(--line); margin: 2.6rem 0; padding-top: .8rem; }
     @media (max-width: 540px) {
@@ -101,6 +101,7 @@
           <b>Probability of the next two tokens</b>
           <div class="key"><span>Target</span><span class="draft">Draft</span></div>
         </div>
+        <!-- BEGIN GENERATED: figure-bars -->
         <div class="pair">
           <code>5 → 2</code>
           <div>
@@ -122,13 +123,16 @@
             <div class="series draft" aria-label="Draft"><div class="rail"><i style="--amount:68.25%"></i></div><span>68.25%</span></div>
           </div>
         </div>
+        <!-- END GENERATED: figure-bars -->
         <div class="control" hidden>
           <label for="scale">Draft logit scale</label>
           <input type="range" id="scale" min="0.25" max="1.5" step="0.05" value="0.5" aria-describedby="hint">
           <output for="scale">0.50×</output>
           <button type="button">Reset</button>
         </div>
-        <figcaption>Exact probabilities for prompt <code>[2, 3, 2, 3]</code> at temperature 1 (the experiment below uses 0.50×). <span id="hint" class="hint" hidden>Slide to 1.00× to recover the target distribution; the greedy output stays the same at every setting.</span></figcaption>
+        <!-- BEGIN GENERATED: figure-caption -->
+        <figcaption>Exact probabilities for prompt <code>[2, 3, 2, 3]</code> at temperature 1 (the experiment below uses 0.50×, exact TV 0.3495). <span id="hint" class="hint" hidden>Slide to 1.00× to recover the target distribution; the greedy output stays the same at every setting.</span></figcaption>
+        <!-- END GENERATED: figure-caption -->
       </figure>
 
       <h2>A negative control</h2>
@@ -144,20 +148,22 @@
       <h2>Checking verification</h2>
       <p>The <a href="https://github.com/danielabrahamx/ai-infra/blob/main/08-speculative-decoding/specdec.py">decoder</a> follows <a href="https://proceedings.mlr.press/v202/leviathan23a.html">Leviathan, Kalman and Matias</a>. It accepts each proposed token with probability <code>min(1, p/q)</code>, where <code>p</code> and <code>q</code> are the target and draft probabilities; after a rejection, it resamples from the mass the draft underrepresented, proportional to <code>max(0, p − q)</code>. Accepted proposals contribute <code>min(p, q)</code> to a token’s probability and replacements contribute <code>max(0, p − q)</code>, so the two terms sum to <code>p</code>.</p>
       <p>On prompt <code>[2, 3, 2, 3]</code>, I ran each sampler across 6,000 seeds to test the implementation, generating three tokens per run with up to two proposals per pass. The third slot gives the decoder room for a bonus token when both proposals pass, though only the first two tokens count in the comparison.</p>
+      <!-- BEGIN GENERATED: results-table -->
       <table>
-        <thead><tr><th scope="col">Sampler</th><th scope="col">TV from exact target</th></tr></thead>
+        <thead><tr><th scope="col">Sampler</th><th scope="col">Sampled TV</th><th scope="col">Chi-squared (df = 27)</th><th scope="col">p-value</th></tr></thead>
         <tbody>
-          <tr><td>Target alone</td><td>0.0230</td></tr>
-          <tr><td>Draft alone, no verification</td><td>0.3413</td></tr>
-          <tr><td>Verified draft</td><td>0.0192</td></tr>
-          <tr><td>Verified prompt lookup</td><td>0.0225</td></tr>
+          <tr><td>Target alone</td><td>0.0230</td><td>39.81</td><td>0.0533</td></tr>
+          <tr><td>Draft alone, no verification</td><td>0.3413</td><td>9254.69</td><td>&lt; 1e-300</td></tr>
+          <tr><td>Verified draft</td><td>0.0192</td><td>27.81</td><td>0.4210</td></tr>
+          <tr><td>Verified prompt lookup</td><td>0.0225</td><td>36.49</td><td>0.1049</td></tr>
         </tbody>
       </table>
-      <p class="note">Prompt lookup drafts tokens copied from an earlier match in the prompt instead of calling a second model.</p>
-      <p>Over 6,000 seeds, even sampling directly from the target misses its exact distribution by 0.0230, so the verified draft’s lower number (0.0192) is sampling noise and doesn’t make it more accurate than the target. Both verified samplers land in the same range as the target baseline, while the unverified draft comes in at 0.3413, close to its exact error of 0.3495.</p>
+      <p class="note">6,000 seeds (0 to 5,999) on prompt <code>[2, 3, 2, 3]</code>. Pearson chi-squared across all 36 two-token outcomes, pooling the 9 cells with expected count below 5 into one tail bin (28 bins, df = 27). Prompt lookup drafts tokens copied from an earlier match in the prompt instead of calling a second model.</p>
+      <!-- END GENERATED: results-table -->
+      <p>Over 6,000 seeds, even sampling directly from the target misses its exact distribution by 0.0230 in TV (chi-squared 39.81, p = 0.0533), so the verified draft’s lower TV (0.0192, p = 0.4210) is sampling noise and doesn’t make it more accurate than the target. Both verified samplers are consistent with the target distribution, while the unverified draft lands at TV 0.3413 (chi-squared 9254.69, p &lt; 1e-300), close to its exact error of 0.3495.</p>
 
       <h2>Scope and limits</h2>
-      <p>The regression suite checks that each verified sampler stays below 0.05 sampled TV and that the unverified draft stays above 0.08. Skipping verification passes the 30-token greedy check, yet its sampled TV of 0.3413 sits well above the 0.05 ceiling. Those cutoffs are tuned to this six-token fixture at 6,000 seeds and aren’t general thresholds for other samplers.</p>
+      <p>The regression suite runs a Pearson chi-squared goodness-of-fit test on the observed counts across the 36 two-token outcomes against the exact expected counts (pooling the 9 low-expected cells below 5 into a single tail bin, leaving 28 bins and 27 degrees of freedom). Each verified sampler passes at p &gt; 0.01, while the unverified draft fails decisively at p &lt; 1e-6 even though it passes the 30-token greedy check.</p>
       <p>The exact calculation covers every two-token history of one six-token model, and the sampled check covers a single prompt. Neither tells you whether an inference change alters how often a larger model refuses a request, which has to be tested on that model directly.</p>
 
       <h2>Reproduce the experiment</h2>
@@ -171,8 +177,10 @@ python 08-speculative-decoding/check_distribution.py</code></pre>
   </main>
   <footer>Daniel Abraham · <a href="https://github.com/danielabrahamx/ai-infra">ai-infra</a> · Experiment and write-up developed with assistance from Codex.</footer>
   <script>
+    /* BEGIN GENERATED: logits */
     const firstLogits = [-1.5617995262, 1.0984008312, -1.5725095272, -0.7063158751, 0.4367045164, 2.9860563278];
     const afterFive = [0.8146255016, 0.9910179377, 3.4428172112, 1.0123589039, 2.5699822903, -2.6914100647];
+    /* END GENERATED: logits */
     const slider = document.querySelector('#scale');
     const series = document.querySelectorAll('.series.draft');
 

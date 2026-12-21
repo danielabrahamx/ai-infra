@@ -8,7 +8,7 @@ Twelve experiments in language model inference, from CUDA kernels to serving. Th
 
 [Try the interactive experiment](https://daniel-abraham-decoding.netlify.app/). Change the draft's logits and watch the probability of the opening pair change while the greedy output stays fixed.
 
-[Speculative decoding](08-speculative-decoding) uses this altered model as a draft. On one prompt across 6,000 seeds, the sampled distance was **0.3413** without verification and **0.0192** with it. Sampling directly from the target gave **0.0230**. All three estimates include sampling noise.
+[Speculative decoding](08-speculative-decoding) uses this altered model as a draft. On one prompt across 6,000 seeds, the sampled TV distance was **0.3413** without verification (chi-squared 9254.69, p < 1e-300) and **0.0192** with it (chi-squared 27.81, p = 0.4210). Sampling directly from the target gave TV **0.0230** (chi-squared 39.81, p = 0.0533). All three estimates include sampling noise.
 
 Run the [distribution check](08-speculative-decoding/check_distribution.py) on CPU without downloading any model weights:
 

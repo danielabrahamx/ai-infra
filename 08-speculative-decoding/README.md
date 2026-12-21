@@ -14,14 +14,14 @@ For the prompt `[2, 3, 2, 3]`, enumerate all 36 possible next-token pairs. Compu
 
 The exact comparison also covers all 36 possible two-token histories for this fixed model. TV ranges from 0.2044 to 0.4182, with a median of 0.2857. The sampled results below use only the original prompt.
 
-| Sampler | Sampled TV from the exact target |
-|---|---:|
-| Target alone, to measure sampling noise | 0.0230 |
-| Draft alone, deliberately unverified | 0.3413 |
-| Draft with target verification | 0.0192 |
-| Prompt lookup with target verification | 0.0225 |
+| Sampler | Sampled TV | Chi-squared (df = 27) | p-value |
+|---|---:|---:|---:|
+| Target alone, to measure sampling noise | 0.0230 | 39.81 | 0.0533 |
+| Draft alone, deliberately unverified | 0.3413 | 9254.69 | < 1e-300 |
+| Draft with target verification | 0.0192 | 27.81 | 0.4210 |
+| Prompt lookup with target verification | 0.0225 | 36.49 | 0.1049 |
 
-[Reproduce the calculation](check_distribution.py) with PyTorch 2.15.0 on CPU. Each row uses seeds 0–5,999, temperature 1 and the same prompt. Generate three tokens with up to two proposals per pass, then score the first two. The third slot lets the decoder exercise the bonus-token path. No model download is needed.
+[Reproduce the calculation](check_distribution.py) with PyTorch 2.15.0 on CPU. Each row uses seeds 0–5,999, temperature 1 and the same prompt. Generate three tokens with up to two proposals per pass, then score the first two. The third slot lets the decoder exercise the bonus-token path. No model download is needed. Pass `--write-docs` to sync the generated constants, bars, table and caption in [`docs/index.html`](../docs/index.html).
 
 ```bash
 cd 08-speculative-decoding
@@ -29,7 +29,7 @@ python check_distribution.py
 python -m pytest -q
 ```
 
-The [tests](tests/test_specdec.py) require sampled TV below 0.05 for both draft types and above 0.08 for the negative control. These are regression thresholds for this fixture, not confidence intervals. The verified draft scoring below the target-only sample does not mean it is more accurate. This check cannot establish equivalence on other prompts or longer sequences.
+The [tests](tests/test_specdec.py) run a Pearson chi-squared goodness-of-fit test comparing the observed counts across the 36 two-token outcomes with `6000 * exact_joint`. The 9 cells with expected count below 5 are pooled into a single tail bin, leaving 28 bins (27 degrees of freedom). Verified samplers must pass at `p > 0.01`, and the unverified negative control must fail at `p < 1e-6`. Total variation distance is reported alongside chi-squared for intuition; the verified draft scoring below the target-only sample in TV is just sampling noise and does not mean it is more accurate. This check cannot establish equivalence on other prompts or longer sequences.
 
 ## How verification works
 
