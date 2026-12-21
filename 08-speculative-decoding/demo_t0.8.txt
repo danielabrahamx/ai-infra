@@ -1,7 +1,7 @@
 k=4 temperature=0.8 new_tokens=64
-[free  ] draft=distilgpt2 accept=0.741 (43/58) tok/target-call=3.05 target_calls=21 (baseline 64) time=32.1s (baseline 29.2s) identical_to_baseline=n/a (sampling)
-[free  ] draft=ngram      accept=0.077 (1/13) tok/target-call=1.02 target_calls=63 (baseline 64) time=26.8s (baseline 29.2s) identical_to_baseline=n/a (sampling)
+[free  ] draft=distilgpt2 accept=0.741 (43/58) tok/target-call=3.05 target_calls=21 (baseline 64) identical_to_baseline=n/a (sampling)
+[free  ] draft=ngram      accept=0.077 (1/13) tok/target-call=1.02 target_calls=63 (baseline 64) identical_to_baseline=n/a (sampling)
 [free  ] sample: ' when a 32-year-old Renmin Energy engineer named Brian Olmstead began to work hard at transforming t'
-[repeat] draft=distilgpt2 accept=0.849 (45/53) tok/target-call=3.37 target_calls=19 (baseline 64) time=32.8s (baseline 31.7s) identical_to_baseline=n/a (sampling)
-[repeat] draft=ngram      accept=0.714 (25/35) tok/target-call=1.64 target_calls=39 (baseline 64) time=24.8s (baseline 31.7s) identical_to_baseline=n/a (sampling)
+[repeat] draft=distilgpt2 accept=0.849 (45/53) tok/target-call=3.37 target_calls=19 (baseline 64) identical_to_baseline=n/a (sampling)
+[repeat] draft=ngram      accept=0.714 (25/35) tok/target-call=1.64 target_calls=39 (baseline 64) identical_to_baseline=n/a (sampling)
 [repeat] sample: ' five six six seven one 2 2 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28'

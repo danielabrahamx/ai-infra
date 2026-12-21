@@ -106,12 +106,16 @@ def speculative_generate(target_fn, draft, prompt_ids, max_new, k=4,
             p = probs_row(logits[base + i], temperature)
             st.proposed += 1
             # Accept with prob min(1, p(x)/q(x)).
-            if torch.rand((), generator=gen) < min(1.0, float(p[x] / q[x])):
+            qx = float(q[x])
+            px = float(p[x])
+            accept_prob = (1.0 if px > 0.0 else 0.0) if qx <= 0.0 else min(1.0, px / qx)
+            if torch.rand((), generator=gen) < accept_prob:
                 out.append(x); st.accepted += 1
             else:
                 # Reject: resample from norm(max(0, p - q)). Then stop.
                 r = torch.clamp(p - q, min=0)
-                out.append(sample(r / r.sum(), gen))
+                r_sum = r.sum()
+                out.append(sample(r / r_sum if r_sum > 0 else p, gen))
                 break
         else:
             # All accepted: free bonus token from the target.
